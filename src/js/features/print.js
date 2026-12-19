@@ -7,6 +7,8 @@ function displayName(name, lang) {
 /**
  * Renders the A4 print layout into a hidden #print-root. print.css shows only that element when
  * printing, so both the "Download PDF" button and Ctrl/Cmd+P produce the same document.
+ * While printing, <html> gets .is-printing so the screen layout matches the printed one: mobile
+ * browsers count PDF pages from the screen layout and would otherwise drop the last pages.
  */
 export function initPrint({ html, vm, render, lang, layoutHref }) {
   const printRoot = document.createElement('div');
@@ -19,17 +21,34 @@ export function initPrint({ html, vm, render, lang, layoutHref }) {
 
   const link = document.createElement('link');
   link.rel = 'stylesheet';
-  link.media = 'print';
   link.href = layoutHref;
   document.head.append(link);
 
   // The browser proposes the document title as the PDF file name: "CV - Jane Doe (en)".
   const fileName = `CV - ${displayName(vm.name, lang)} (${lang})`;
+  const root = document.documentElement;
   let previousTitle = document.title;
-  window.addEventListener('beforeprint', () => { previousTitle = document.title; document.title = fileName; });
-  window.addEventListener('afterprint', () => { document.title = previousTitle; });
+  const startPrint = () => {
+    if (root.classList.contains('is-printing')) return;
+    previousTitle = document.title;
+    document.title = fileName;
+    root.classList.add('is-printing');
+  };
+  const endPrint = () => {
+    if (!root.classList.contains('is-printing')) return;
+    root.classList.remove('is-printing');
+    document.title = previousTitle;
+  };
+  window.addEventListener('beforeprint', startPrint);
+  window.addEventListener('afterprint', endPrint);
 
   for (const button of document.querySelectorAll('[data-print-pdf]')) {
-    button.addEventListener('click', () => window.print());
+    button.addEventListener('click', () => {
+      // Lay out the A4 document on screen before the dialog opens: some mobile browsers
+      // paginate before (or without) firing beforeprint.
+      startPrint();
+      void printRoot.offsetHeight;
+      window.print();
+    });
   }
 }
